@@ -1,5 +1,10 @@
 from pathlib import Path
-from manim import logger
+from manim_voiceover.helper import __manimtype__
+
+if __manimtype__ == "manimce":
+    from manim import logger
+else:
+    from manimlib.logger import log as logger
 from manim_voiceover.helper import prompt_ask_missing_extras, remove_bookmarks
 
 try:

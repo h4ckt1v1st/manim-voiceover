@@ -5,7 +5,16 @@ from typing import Optional, Generator
 import re
 import typing as t
 
-from manim import Scene, config
+from manim_voiceover.helper  import __manimtype__
+
+if __manimtype__ == "manimce":
+    from manim import Scene, config
+else:
+    from manimlib import Scene
+    from manimlib import manim_config as config
+import srt
+import datetime
+
 from manim_voiceover.services.base import SpeechService
 from manim_voiceover.tracker import VoiceoverTracker
 from manim_voiceover.helper import chunks, remove_bookmarks
@@ -21,6 +30,7 @@ class VoiceoverScene(Scene):
     current_tracker: Optional[VoiceoverTracker]
     create_subcaption: bool
     create_script: bool
+    subcaptions: list[srt.Subtitle] = []
 
     def set_speech_service(
         self,
@@ -68,7 +78,8 @@ class VoiceoverScene(Scene):
 
         dict_ = self.speech_service._wrap_generate_from_text(text, **kwargs)
         tracker = VoiceoverTracker(self, dict_, self.speech_service.cache_dir)
-        self.renderer.skip_animations = self.renderer._original_skipping_status
+        if __manimtype__ == "manimce":
+            self.renderer.skip_animations = self.renderer._original_skipping_status
         self.add_sound(str(Path(self.speech_service.cache_dir) / dict_["final_audio"]))
         self.current_tracker = tracker
 
@@ -87,6 +98,65 @@ class VoiceoverScene(Scene):
             )
 
         return tracker
+
+    def write_subcaption_file(self):
+        """Writes the subcaption file."""
+        if __manimtype__ == "manimce":
+            self.write_subcaption_file()
+        else:
+            from manimlib.logger import log
+            scene_name = self.file_writer.get_output_file_name()
+            if self.file_writer.output_directory == "":
+                output_file =  "./videos/"+scene_name
+            else:
+                output_file =  self.file_writer.output_directory+"/"+scene_name
+            subcaption_file = Path(output_file).with_suffix(".srt")
+            subcaption_file.write_text(srt.compose(self.subcaptions), encoding="utf-8")
+            log.info(f"Subcaption file has been written as {subcaption_file}")
+
+    def add_subcaption_compatible(
+        self, content: str, duration: float = 1, offset: float = 0
+    ) -> None:
+        r"""Adds an entry in the corresponding subcaption file
+        at the current time stamp.
+        The current time stamp is obtained from ``Scene.renderer.time``.
+        Parameters
+        ----------
+        content
+            The subcaption content.
+        duration
+            The duration (in seconds) for which the subcaption is shown.
+        offset
+            This offset (in seconds) is added to the starting time stamp
+            of the subcaption.
+        Examples
+        --------
+        This example illustrates both possibilities for adding
+        subcaptions to Manimations::
+            class SubcaptionExample(Scene):
+                def construct(self):
+                    square = Square()
+                    circle = Circle()
+                    # first option: via the add_subcaption_compatible method
+                    self.add_subcaption_compatible("Hello square!", duration=1)
+                    self.play(Create(square))
+                    # second option: within the call to Scene.play
+                    self.play(
+                        Transform(square, circle),
+                        subcaption="The square transforms."
+                    )
+        """
+        if __manimtype__ == "manimce":
+            self.add_subcaption(content, duration, offset)
+        else:
+            subtitle = srt.Subtitle(
+                index=len(self.subcaptions),
+                content=content,
+                start=datetime.timedelta(seconds=self.time + offset),
+                end=datetime.timedelta(seconds=self.time + offset + duration),
+            )
+            self.subcaptions.append(subtitle)
+            self.write_subcaption_file()
 
     def add_wrapped_subcaption(
         self,
@@ -123,7 +193,7 @@ class VoiceoverScene(Scene):
         current_offset = 0
         for idx, subcaption in enumerate(subcaptions):
             chunk_duration = duration * subcaption_weights[idx]
-            self.add_subcaption(
+            self.add_subcaption_compatible(
                 subcaption,
                 duration=max(chunk_duration - subcaption_buff, 0),
                 offset=current_offset,
@@ -155,7 +225,12 @@ class VoiceoverScene(Scene):
         Args:
             duration (float): The duration to wait for in seconds.
         """
-        if duration > 1 / config["frame_rate"]:
+        if __manimtype__ == "manimce":
+            frame_rate = config["frame_rate"]
+        else:
+            frame_rate = self.camera.fps
+
+        if duration > 1 / frame_rate:
             self.wait(duration)
 
     def wait_until_bookmark(self, mark: str) -> None:
