@@ -51,6 +51,7 @@ class VoiceoverScene(Scene):
             self.create_subcaption = False
         else:
             self.create_subcaption = create_subcaption
+            self.subcaptions = []
 
     def add_voiceover_text(
         self,
